@@ -30,3 +30,11 @@ marathon_backup/
 marathon_lastbuild.txt
 *.err
 state/
+*.bak*
+*.bak_*
+.venv/
+logs/
+.claude/
+keepalive_shots/
+__pycache__/
+outreach/shopee_affiliate_registration.png
