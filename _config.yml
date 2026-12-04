@@ -1,0 +1,13 @@
+exclude:
+  - autosync.py
+  - autosync_local.py
+  - tools
+  - outreach
+  - data.js.pretruth_bak
+  - site_config.js.bak
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor
+  - .sass-cache
+  - .jekyll-cache
