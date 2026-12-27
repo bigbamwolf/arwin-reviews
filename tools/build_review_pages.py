@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ARWIN REVIEWS static SEO build, v2 (drop in replacement for tools/build_review_pages.py).
 
-Writes, from reviews.js + data.js + omdb.json:
+Writes, from reviews.js + data.js + film_meta.json:
   /r/<slug>/index.html       one page per film (rewatches merged), Review + Movie + Breadcrumb JSON-LD
   /r/<old-slug>-2/           redirect stubs for retired duplicate URLs (noindex, canonical to the main page)
   /r/index.html              all reviews hub
@@ -59,20 +59,15 @@ def load_data():
 META_FIELDS = ("Year", "Director", "Genre", "Runtime", "imdbID")
 
 
-def load_omdb():
+def load_meta():
+    """Director, genre, runtime and IMDb id per film, keyed "Name|Year".
+
+    film_meta.json is built from Letterboxd film pages, read by the film slug in Boss's
+    own log: tools/film_meta_lb.py does the full rebuild and autosync.py adds each new
+    film from its RSS link. omdb.json is retired (Boss 2026-12-26): it was filled by a
+    title plus year lookup and held many wrong films, which printed the wrong director
+    and genre on review pages."""
     meta = os.path.join(ROOT, "film_meta.json")
-    raw = os.path.join(ROOT, "omdb.json")
-    out = {}
-    if os.path.exists(raw):
-        try:
-            for k, v in json.load(open(raw, encoding="utf8")).items():
-                if isinstance(v, dict) and v.get("Response") == "True":
-                    out[k] = {f: v.get(f, "") for f in META_FIELDS}
-        except Exception:
-            out = {}
-    if out:
-        json.dump(out, open(meta, "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-        return out
     if os.path.exists(meta):
         try:
             return json.load(open(meta, encoding="utf8"))
@@ -94,10 +89,13 @@ def adsense_tag():
             f'crossorigin="anonymous"></script>\n<!-- /ADSENSE -->')
 
 
-def omdb_for(omdb, name, year):
-    v = omdb.get(f"{name}|{year}")
+def meta_for(meta, name, year):
+    v = meta.get(f"{name}|{year}")
     if not v: return None
-    if str(v.get("Year", ""))[:4] != str(year): return None
+    try:
+        if abs(int(str(v.get("Year", ""))[:4]) - int(year)) > 1: return None
+    except Exception:
+        return None
     return v
 
 
@@ -389,7 +387,7 @@ def film_page(f, related_html, lists_html):
     if len(full_title) > 65: full_title = page_title
     url = f"{SITE}/r/{f['slug']}/"
     poster = latest.get("poster") or ""
-    om = f.get("omdb") or {}
+    om = f.get("meta") or {}
     director = na(om.get("Director"))
     genres = [g.strip() for g in na(om.get("Genre")).split(",") if g.strip()]
     movie = {"@type": "Movie", "name": title}
@@ -493,7 +491,7 @@ def li_link(f):
 def related_block(f, by_dir, by_year, by_genre):
     used = {f["slug"]}
     groups = []
-    om = f.get("omdb") or {}
+    om = f.get("meta") or {}
     for d in [x.strip() for x in na(om.get("Director")).split(",") if x.strip()][:1]:
         pool = [x for x in by_dir.get(d, []) if x["slug"] not in used and not x["thin"]][:5]
         if pool:
@@ -734,7 +732,7 @@ def main():
     if ad: HEAD = HEAD + "\n" + ad
     print("adsense:", "ON" if ad else "off")
     data = load_data()
-    omdb = load_omdb()
+    meta = load_meta()
     reviews = [r for r in load_js_array("reviews.js") if (r.get("review") or "").strip()]
     N_REVIEWS = len(reviews)
 
@@ -752,7 +750,7 @@ def main():
     for f in films.values():
         f["entries"].sort(key=lambda e: e.get("watched") or "", reverse=True)
         f["modified"] = f["entries"][0].get("watched") or ""
-        f["omdb"] = omdb_for(omdb, f["name"], f["year"])
+        f["meta"] = meta_for(meta, f["name"], f["year"])
         f["thin"] = sum(len((e.get("review") or "").split()) for e in f["entries"]) < THIN_WORDS
 
     gpath = os.path.join(ROOT, "guest_reviews.json")
@@ -761,7 +759,7 @@ def main():
         if not (g.get("author") and (g.get("review") or "").strip()): continue
         s = slugify(g["name"], g.get("year") or "") + "-by-" + slugify(g["author"], "")
         films[s] = {"slug": s, "name": g["name"], "year": g.get("year") or "", "entries": [g],
-                    "modified": g.get("watched") or "", "omdb": omdb_for(omdb, g["name"], g.get("year") or ""),
+                    "modified": g.get("watched") or "", "meta": meta_for(meta, g["name"], g.get("year") or ""),
                     "thin": len(g["review"].split()) < THIN_WORDS}
 
     allf = list(films.values())
@@ -769,7 +767,7 @@ def main():
     for f in allf:
         if f["entries"][0].get("author"): continue
         by_year.setdefault(f["year"], []).append(f)
-        om = f["omdb"] or {}
+        om = f["meta"] or {}
         for d in [x.strip() for x in na(om.get("Director")).split(",") if x.strip()]:
             by_dir.setdefault(d, []).append(f)
         for g in [x.strip() for x in na(om.get("Genre")).split(",") if x.strip()][:1]:

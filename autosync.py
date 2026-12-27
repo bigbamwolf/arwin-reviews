@@ -28,6 +28,34 @@ def get(url, binary=False):
         return r.read() if binary else r.read().decode("utf-8", "ignore")
 
 
+def lb_film_meta(link):
+    """Director, genre, runtime and IMDb id for the film in an RSS item, read off the
+    Letterboxd film page of the slug in the link. Letterboxd is the only source for film
+    facts (Boss 2026-12-26). OMDb matched by title plus year and returned wrong films."""
+    m = re.search(r"/film/([^/]+)/", link or "")
+    if not m:
+        return None
+    page = get("https://" + "letterboxd.com/film/%s/" % m.group(1))
+    j = re.search(r'<script type="application/ld\+json">\s*(?:/\*.*?\*/)?\s*(\{.*?\})\s*'
+                  r'(?:/\*.*?\*/)?\s*</script>', page, re.S)
+    if not j:
+        return None
+    d = json.loads(j.group(1))
+    names = lambda v: [x.get("name", "").strip() for x in (v or []) if isinstance(x, dict) and x.get("name")]
+    og = re.search(r'<meta property="og:title" content="[^"]*\((\d{4})\)"', page)
+    g = d.get("genre") or []
+    g = [g] if isinstance(g, str) else list(g)
+    rt = re.match(r"PT(?:(\d+)H)?(?:(\d+)M)?", str(d.get("duration") or ""))
+    mins = (int(rt.group(1) or 0) * 60 + int(rt.group(2) or 0)) if rt else 0
+    imdb = re.search(r"imdb\.com/title/(tt\d+)", page)
+    return {"Year": og.group(1) if og else "",
+            "Director": ", ".join(names(d.get("director"))) or "N/A",
+            "Genre": ", ".join(g) or "N/A",
+            "Runtime": ("%d min" % mins) if mins else "N/A",
+            "imdbID": imdb.group(1) if imdb else "",
+            "slug": m.group(1)}
+
+
 def load_js(name, var):
     t = open(os.path.join(SITE, name), encoding="utf-8").read()
     return json.loads(t[t.index("=") + 1: t.rindex(";")].strip())
@@ -149,6 +177,12 @@ def main():
     review_keys = {"%s|%s" % (r["name"], r["year"]) for r in LBR}
     list_slugs = {l.get("slug") for l in LB["lists"]}
     new_films = new_reviews = new_posters = new_lists = drifted = 0
+    meta_path = os.path.join(SITE, "film_meta.json")
+    try:
+        fmeta = json.load(open(meta_path, encoding="utf-8"))
+    except Exception:
+        fmeta = {}
+    meta_new = 0
 
     for it in root.findall(".//item"):
         link = it.findtext("link") or ""
@@ -208,6 +242,15 @@ def main():
             except Exception:
                 poster = None
 
+        if not (fmeta.get(key) or {}).get("slug") and meta_new < 60:
+            try:
+                row = lb_film_meta(link)
+                if row:
+                    fmeta[key] = row; meta_new += 1
+                import time as _t; _t.sleep(1.1)
+            except Exception:
+                pass
+
         if key not in film_keys:
             LB["films"].insert(0, {"name": name, "year": year, "rating": rating,
                                    "watched": watched, "review": False, "liked": False, "poster": poster})
@@ -223,6 +266,10 @@ def main():
                 if "%s|%s" % (f["name"], f["year"]) == key:
                     f["review"] = True
             new_reviews += 1
+
+    if meta_new:
+        json.dump(fmeta, open(meta_path, "w", encoding="utf-8"), ensure_ascii=False,
+                  separators=(",", ":"), sort_keys=True)
 
     # refresh the stats we can derive
     films = LB["films"]; rated = [f for f in films if f.get("rating") is not None]
@@ -334,10 +381,9 @@ def main():
         td = max(decades.items(), key=lambda x: x[1])
         st["topDecade"] = {"decade": td[0], "count": td[1]}
     try:
-        oc = json.load(open(os.path.join(SITE, "omdb_cache.json")))
         import re as _re
         rts = []
-        for v in oc.values():
+        for v in fmeta.values():
             r = v.get("Runtime", "")
             if r and r != "N/A" and "min" in r:
                 m = _re.findall(r"(\d+)", r)
