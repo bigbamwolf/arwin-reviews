@@ -819,12 +819,39 @@ def main():
     allf.sort(key=lambda f: f["name"].lower())
     open(os.path.join(OUT, "index.html"), "w", encoding="utf8").write(hub(allf))
 
+    # A list renamed on Letterboxd gets a new slug and can land on a new SEO URL. Keep the
+    # old URL alive as a redirect stub: lb slug -> seo slug index from the last build plus
+    # list_renames.json (written by reconcile_lists.py) maps each vanished page to its heir.
+    jload = lambda n: json.load(open(os.path.join(ROOT, n))) if os.path.exists(os.path.join(ROOT, n)) else {}
+    prev_index, renames, aliases = jload("lists_seo_index.json"), jload("list_renames.json"), jload("lists_seo_aliases.json")
+    old_dirs = {x for x in os.listdir(LOUT) if os.path.isdir(os.path.join(LOUT, x))} if os.path.isdir(LOUT) else set()
+    cur_index = {l["slug"]: l["seo_slug"] for l in pub}
+    live_seo = set(cur_index.values())
+    for lb, seo in prev_index.items():
+        if seo in live_seo or seo not in old_dirs:
+            continue
+        nxt, hops = lb, 0
+        while nxt in renames and hops < 10:
+            nxt, hops = renames[nxt], hops + 1
+        if cur_index.get(nxt) and cur_index[nxt] != seo:
+            aliases[seo] = cur_index[nxt]
     if os.path.isdir(LOUT): shutil.rmtree(LOUT)
     os.makedirs(LOUT, exist_ok=True)
     for l in pub:
         d = os.path.join(LOUT, l["seo_slug"]); os.makedirs(d, exist_ok=True)
         open(os.path.join(d, "index.html"), "w", encoding="utf8").write(
             list_page(l, film_index, film_ratings, reviews_by_key))
+    stubs = 0
+    for old, new in aliases.items():
+        if old in live_seo or new not in live_seo:
+            continue
+        d = os.path.join(LOUT, old); os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "index.html"), "w", encoding="utf8").write(
+            redirect_stub(new).replace("/r/", "/lists/").replace("This review moved", "This list moved"))
+        stubs += 1
+    json.dump(cur_index, open(os.path.join(ROOT, "lists_seo_index.json"), "w"), indent=0, sort_keys=True)
+    json.dump(aliases, open(os.path.join(ROOT, "lists_seo_aliases.json"), "w"), indent=0, sort_keys=True)
+    print(f"list redirect stubs: {stubs}")
     open(os.path.join(LOUT, "index.html"), "w", encoding="utf8").write(lists_hub(pub))
 
     patch_homepage(homepage_block(allf, pub))

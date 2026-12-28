@@ -2,6 +2,7 @@
 *.py
 !autosync.py
 !autosync_local.py
+!reconcile_lists.py
 *.bak
 *.prebuild_bak
 *.preaudit

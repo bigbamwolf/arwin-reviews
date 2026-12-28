@@ -84,11 +84,18 @@ def categorize(s, title):
                           "warner-", "sony-", "disney-", "pixar-", "marvel-", "a24-",
                           "lionsgate-", "blumhouse-", "amblin-", "where-war-",
                           "asian-cinema-", "japanese-cinema-")
-    if "-ranked-" in s and not s.startswith(NON_PERSON_PREFIX):
-        if re.match(r"^[a-z]+-[a-z]+(-[a-z]+)?-ranked-", s):
+    NOT_PERSON = {"certified-masterpieces", "chinese-cinema", "courtroom-dramas", "digital-domain",
+                  "found-footage", "harry-potter", "k-cinema", "micro-budget", "movies-about-movies",
+                  "new-line", "no-villain-just-life", "one-actor", "one-location", "pinoy-cinema",
+                  "sci-fi", "secretly-a-workplace-movie", "star-wars", "title-drop-once",
+                  "title-never-said", "two-actors", "village-roadshow", "weta-fx",
+                  "zero-irony-detected", "franchise-cinema"}
+    if ("-ranked-" in s or s.endswith("-ranked")) and not s.startswith(NON_PERSON_PREFIX) \
+            and s.split("-ranked")[0] not in NOT_PERSON:
+        if re.match(r"^[a-z]+-[a-z]+(-[a-z]+)?(-[a-z]+)?-ranked(-|$)", s):
             return "Actors"
     if any(x in s for x in ["james-bond", "mission-impossible"]): return "Genres & Sagas"
-    if s.startswith("my-") and s.endswith("-ranking"): return "Auteurs"
+    if re.match(r"^(my|arwins)-.+-ranking", s) and "a24" not in s: return "Auteurs"
     if re.search(r"ranked-(19|20)\d", s) or s.startswith("ranked-1") or s.startswith("ranked-2"):
         return "By Year"
     STUDIO = ["marvel", "a24", "disney", "dreamworks", "pixar", "blumhouse", "amblin", "lionsgate",
@@ -283,6 +290,18 @@ def main():
     GEN = {"action": "Action", "sci-fi": "Sci-Fi", "comedy": "Comedy", "horror": "Horror",
            "animation": "Animation", "where-war": "War"}
     genres = {}
+    # Once a day, drop lists Boss renamed or deleted on Letterboxd (old slug 301s or 404s).
+    # Without this a rename left the old row behind: 897 on the site vs 799 live (2026-12-29).
+    today = datetime.date.today().isoformat()
+    if LB.get("listsReconciledAt") != today:
+        try:
+            import reconcile_lists
+            rn, dr, _ = reconcile_lists.run(LB, pm)
+            new_lists += rn + dr
+            LB["listsReconciledAt"] = today
+            print("autosync: lists reconciled (renamed %d, dropped %d)" % (rn, dr))
+        except Exception as e:
+            print("autosync: list reconcile skipped (%s)" % str(e)[:80])
     # Reclassify ALL existing lists each run so category fixes propagate to old rows.
     for l in LB["lists"]:
         if l.get("slug"):
@@ -477,7 +496,8 @@ def main():
         msg = "autosync: +%dr +%df +%dl +%dp" % (new_reviews, new_films, new_lists, new_posters)
         try:
             subprocess.run(["git", "-C", SITE, "add", "-A", "data.js", "reviews.js", "predictor.html",
-                            "index.html", "img/", "r/", "lists/", "sitemap.xml", "film_meta.json"],
+                            "index.html", "img/", "r/", "lists/", "sitemap.xml", "film_meta.json",
+                            "list_renames.json", "lists_seo_index.json", "lists_seo_aliases.json"],
                            check=True, env=env, timeout=60)
             r = subprocess.run(["git", "-C", SITE, "commit", "-q", "-m", msg],
                                env=env, timeout=30)
