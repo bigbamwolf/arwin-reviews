@@ -119,6 +119,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
   var API_URL = window.ARWIN_PAYMENTS_API || localStorage.getItem("arwin_payments_api") || "https://script.google.com/macros/s/AKfycbzvfiPw3pIlPAbVY9syj8Lt3Bi2vbM-G8WIGCWxt9u9Z_MG8yGcy8He1I_sQCb-kw-dzg/exec";
   var token = localStorage.getItem("arwin_admin_token") || "";
   var ttl = parseInt(localStorage.getItem("arwin_admin_ttl") || "0", 10);
+  var state = { activeTab: "members", rows: [], metrics: {} };
   var $ = function(s){return document.querySelector(s)};
   var $$ = function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
 
@@ -141,8 +142,6 @@ tr:hover td{background:rgba(255,255,255,.02)}
     state.activeTab = b.dataset.tab;
     refresh();
   })});
-
-  var state = { activeTab: "members", rows: [], metrics: {} };
 
   function login(){
     var pw = $("#pwInput").value.trim();
@@ -208,7 +207,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
       bigStat(m.annual_count, "Annual") +
       bigStat(m.codes_unused, "Codes Left");
   }
-  function bigStat(v,l){return '<div class="metric"><div class="v">'+v+'</div><div class="l">'+l+'</div></div>'}
+  function bigStat(v,l){return '<div class="metric"><div class="v">'+esc(v)+'</div><div class="l">'+esc(l)+'</div></div>'}
 
   function renderRows(){
     var tab = state.activeTab;
@@ -239,13 +238,14 @@ tr:hover td{background:rgba(255,255,255,.02)}
     if (!filtered.length) { $("#tableBody").innerHTML = '<tr><td colspan="'+head.length+'" class="empty">No rows</td></tr>'; return; }
     filtered.reverse();
     $("#tableBody").innerHTML = filtered.map(function(r){
-      return "<tr>" + cols(r).map(function(c){return "<td>"+c+"</td>"}).join("") + "</tr>";
+      return "<tr>" + cols(r).map(function(c){return "<td>"+(c && c.html !== undefined ? c.html : esc(c))+"</td>"}).join("") + "</tr>";
     }).join("");
   }
 
   function fmt(v){ if (!v) return ""; var d = new Date(v); if (isNaN(d.getTime())) return String(v); return d.toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}); }
   function short(s, n){ s = String(s||""); n = n || 60; return s.length > n ? s.slice(0,n)+"..." : s; }
-  function badge(s){ s = String(s||""); var cl = s.toLowerCase(); return '<span class="badge '+cl+'">'+s+'</span>'; }
+  function badge(s){ s = String(s||""); var cl = s.toLowerCase(); return { html: '<span class="badge '+esc(cl)+'">'+esc(s)+'</span>' }; }
+  function esc(v){ return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
 })();
 </script>
 </body>
